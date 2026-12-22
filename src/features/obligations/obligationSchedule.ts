@@ -187,9 +187,11 @@ export function getPeriodKey(
  * Determines the effective due date of an obligation,
  * respecting its recurrence type and recorded payments.
  *
- * - If the most recent due date is unpaid, it stays due
- *   (going negative = overdue) instead of silently rolling
- *   over to the next period.
+ * - If the most recent due date is unpaid, the oldest unpaid
+ *   one stays due (going negative = overdue) instead of silently
+ *   rolling over to the next period. The search stops at the
+ *   latest paid period, so older gaps in the history are not
+ *   brought back, and at the date the obligation was created.
  * - If the current period is paid, the next occurrence is used.
  */
 export function getObligationDueInfo(
@@ -225,10 +227,34 @@ export function getObligationDueInfo(
         : null;
 
     if (previousApplies && !previousPaid) {
+        let oldest = previous;
+
+        for (;;) {
+            const dayBefore = new Date(oldest);
+            dayBefore.setDate(oldest.getDate() - 1);
+
+            const earlier = getOccurrence(
+                obligation,
+                dayBefore,
+                "onOrBefore"
+            );
+
+            if (
+                !(earlier >= created && earlier < oldest) ||
+                paidPeriodKeys.has(
+                    getPeriodKey(obligation, earlier)
+                )
+            ) {
+                break;
+            }
+
+            oldest = earlier;
+        }
+
         return {
-            dueDate: previous,
-            daysUntilDue: diffDays(previous, today),
-            periodKey: previousKey,
+            dueDate: oldest,
+            daysUntilDue: diffDays(oldest, today),
+            periodKey: getPeriodKey(obligation, oldest),
             paidForCurrentPeriod: false,
             currentPeriodKey,
         };

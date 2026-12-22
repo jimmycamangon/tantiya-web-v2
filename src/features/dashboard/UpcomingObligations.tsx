@@ -1,17 +1,7 @@
-import { useLiveQuery }
-    from "dexie-react-hooks";
+import { differenceInCalendarDays } from "date-fns";
 
-import {
-    getObligations
-} from "../obligations/obligation.service";
-
-import {
-    getObligationDueInfo
-} from "../obligations/obligationSchedule";
-
-import {
-    getPaidPeriodKeys
-} from "../obligations/obligationPayment.service";
+import { useBudgetSnapshot }
+    from "../budget/budgetSnapshot";
 
 function formatCurrency(
     amount: number
@@ -27,52 +17,29 @@ function formatCurrency(
     );
 }
 
+function formatDue(daysUntilDue: number) {
+    const days = Math.abs(daysUntilDue);
+    const unit = days === 1 ? "day" : "days";
+
+    if (daysUntilDue < 0) {
+        return `${days} ${unit} overdue`;
+    }
+
+    return daysUntilDue === 0
+        ? "Due today"
+        : `Due in ${days} ${unit}`;
+}
+
 export default function UpcomingObligations() {
 
-    const obligations =
-        useLiveQuery(
-            () => getObligations(),
-            []
-        );
-
-    const paidPeriodKeys =
-        useLiveQuery(
-            () => getPaidPeriodKeys(),
-            []
-        );
+    // Same lines as the Reserved card, so the two always agree.
+    const snapshot =
+        useBudgetSnapshot();
 
     const upcoming =
-        (obligations ?? [])
-            .map(obligation => ({
-                obligation,
-                dueInfo: getObligationDueInfo(
-                    obligation,
-                    paidPeriodKeys?.get(
-                        obligation.id
-                    ) ?? new Set()
-                )
-            }))
-            .filter(
-                ({ dueInfo }) =>
-                    !dueInfo.paidForCurrentPeriod &&
-                    dueInfo.daysUntilDue <= 7
-            )
-            .sort(
-                (a, b) =>
-                    a.dueInfo.daysUntilDue -
-                    b.dueInfo.daysUntilDue
-            );
+        snapshot?.upcomingBills ?? [];
 
-    const upcomingTotal =
-        upcoming.reduce(
-            (
-                total,
-                { obligation }
-            ) =>
-                total +
-                obligation.amount,
-            0
-        );
+    const today = new Date();
 
     return (
         <section className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
@@ -88,10 +55,10 @@ export default function UpcomingObligations() {
 
                 <div className="text-right">
                     <p className="text-xs font-medium text-stone-500">
-                        Total
+                        Reserved
                     </p>
                     <p className="text-sm font-semibold text-amber-700">
-                        {formatCurrency(upcomingTotal)}
+                        {formatCurrency(snapshot?.reservedForBills ?? 0)}
                     </p>
                 </div>
             </div>
@@ -104,38 +71,46 @@ export default function UpcomingObligations() {
                 )
                 : (
                     <div className="space-y-2">
-                        {upcoming.map(
-                            ({ obligation, dueInfo }) => (
+                        {upcoming.map(line => {
+                            const daysUntilDue =
+                                differenceInCalendarDays(line.dueDate, today);
+
+                            return (
                                 <div
-                                    key={obligation.id}
+                                    key={`${line.obligation.id}-${line.periodKey}`}
                                     className="flex items-center justify-between gap-3 rounded-md border border-stone-200 px-3 py-2"
                                 >
                                     <div className="min-w-0">
                                         <p className="truncate text-sm font-medium text-stone-950">
-                                            {obligation.name}
+                                            {line.obligation.name}
                                         </p>
                                         <p
                                             className={
                                                 "text-xs " +
-                                                (dueInfo.daysUntilDue < 0
+                                                (line.overdue
                                                     ? "font-medium text-red-600"
                                                     : "text-stone-500")
                                             }
                                         >
-                                            {dueInfo.daysUntilDue < 0
-                                                ? `${Math.abs(dueInfo.daysUntilDue)} days overdue`
-                                                : dueInfo.daysUntilDue === 0
-                                                    ? "Due today"
-                                                    : `Due in ${dueInfo.daysUntilDue} days`}
+                                            {formatDue(daysUntilDue)}
                                         </p>
                                     </div>
 
-                                    <p className="shrink-0 text-sm font-semibold text-stone-950">
-                                        {formatCurrency(obligation.amount)}
-                                    </p>
+                                    <div className="shrink-0 text-right">
+                                        <p className="text-sm font-semibold text-stone-950">
+                                            {formatCurrency(line.amount)}
+                                        </p>
+                                        {line.reservedNow < line.amount && (
+                                            <p className="text-xs text-stone-500">
+                                                {line.reservedNow > 0
+                                                    ? `${formatCurrency(line.reservedNow)} reserved`
+                                                    : "not reserved yet"}
+                                            </p>
+                                        )}
+                                    </div>
                                 </div>
-                            )
-                        )}
+                            );
+                        })}
                     </div>
                 )}
         </section>

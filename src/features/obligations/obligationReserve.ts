@@ -8,6 +8,7 @@ import {
     getObligationDueInfo,
     getOccurrence,
     getPeriodKey,
+    PREP_WINDOW_DAYS,
 } from "./obligationSchedule";
 
 /**
@@ -38,6 +39,12 @@ export interface ReservationLine {
 
 export interface ReserveSummary {
     lines: ReservationLine[];
+    /**
+     * Unpaid occurrences that need attention: everything reserved
+     * today, plus bills due within PREP_WINDOW_DAYS even if their
+     * funding cutoff has not started (those have reservedNow 0).
+     */
+    upcoming: ReservationLine[];
     /** Total that must be set aside today. */
     reservedNow: number;
     /** Reserved now, per accountId. */
@@ -119,9 +126,11 @@ function unpaidOccurrences(
 
     let dueDate = first.dueDate;
 
+    // The horizon ends the loop; the guard only stops bad data. It must
+    // be high enough for a weekly bill left unpaid for a long time.
     for (
         let guard = 0;
-        guard < 20 && dueDate.getTime() <= horizonEnd.getTime();
+        guard < 1000 && dueDate.getTime() <= horizonEnd.getTime();
         guard++
     ) {
         const periodKey = getPeriodKey(obligation, dueDate);
@@ -164,7 +173,11 @@ export function computeReservations(
         0
     );
 
+    const prepWindowEnd = new Date(today);
+    prepWindowEnd.setDate(today.getDate() + PREP_WINDOW_DAYS);
+
     const lines: ReservationLine[] = [];
+    const upcoming: ReservationLine[] = [];
     const reservedByAccount = new Map<string, number>();
     let reservedNow = 0;
     let projectedObligations = 0;
@@ -194,6 +207,22 @@ export function computeReservations(
                       currentCutoff.startDate
                   );
 
+            const line: ReservationLine = {
+                obligation,
+                dueDate,
+                periodKey,
+                amount: obligation.amount,
+                reservedNow: reserved,
+                overdue,
+            };
+
+            if (
+                reserved > 0 ||
+                dueDate.getTime() <= prepWindowEnd.getTime()
+            ) {
+                upcoming.push(line);
+            }
+
             const inProjection =
                 reserved > 0 ||
                 dueDate.getTime() <= monthEnd.getTime();
@@ -202,14 +231,7 @@ export function computeReservations(
                 continue;
             }
 
-            lines.push({
-                obligation,
-                dueDate,
-                periodKey,
-                amount: obligation.amount,
-                reservedNow: reserved,
-                overdue,
-            });
+            lines.push(line);
 
             reservedNow += reserved;
             projectedObligations += obligation.amount;
@@ -226,12 +248,15 @@ export function computeReservations(
         }
     }
 
-    lines.sort(
-        (a, b) => a.dueDate.getTime() - b.dueDate.getTime()
-    );
+    const byDueDate = (a: ReservationLine, b: ReservationLine) =>
+        a.dueDate.getTime() - b.dueDate.getTime();
+
+    lines.sort(byDueDate);
+    upcoming.sort(byDueDate);
 
     return {
         lines,
+        upcoming,
         reservedNow: roundMoney(reservedNow),
         reservedByAccount,
         projectedObligations: roundMoney(projectedObligations),

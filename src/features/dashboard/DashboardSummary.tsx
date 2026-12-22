@@ -1,4 +1,5 @@
-import { Receipt } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, Receipt } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { useLiveQuery } from "dexie-react-hooks";
@@ -38,6 +39,8 @@ function formatDue(date: Date) {
 
 export default function DashboardSummary() {
 
+    const [showReserved, setShowReserved] = useState(false);
+
     const snapshot =
         useBudgetSnapshot();
 
@@ -66,7 +69,7 @@ export default function DashboardSummary() {
                 key: `bill-${line.obligation.id}-${line.periodKey}`,
                 name: line.obligation.name,
                 note: line.overdue
-                    ? "overdue"
+                    ? `overdue ${formatDue(line.dueDate)}`
                     : `due ${formatDue(line.dueDate)}`,
                 warn: line.overdue,
                 amount: line.reservedNow,
@@ -83,6 +86,9 @@ export default function DashboardSummary() {
                 amount: line.reservedNow,
             })),
     ];
+
+    const overdueCount =
+        snapshot?.lines.filter(line => line.overdue).length ?? 0;
 
     return (
         <div className="grid gap-4 md:grid-cols-3">
@@ -102,18 +108,9 @@ export default function DashboardSummary() {
             </section>
 
             <section className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
-                <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium text-stone-500">
-                        Reserved for Bills & Budgets
-                    </p>
-
-                    <Link
-                        to="/obligations"
-                        className="text-xs font-medium text-amber-700 hover:text-amber-800"
-                    >
-                        View bills
-                    </Link>
-                </div>
+                <p className="text-sm font-medium text-stone-500">
+                    Reserved for Bills & Budgets
+                </p>
 
                 <p className="mt-3 text-2xl font-semibold text-amber-700">
                     {formatCurrency(reservedAmount)}
@@ -124,37 +121,78 @@ export default function DashboardSummary() {
                         Nothing to set aside this cutoff.
                     </p>
                 ) : (
-                    <ul className="mt-2 grid gap-1 text-xs text-stone-600">
-                        {reservedLines.slice(0, 4).map(line => (
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-stone-500">
+                        <span>
+                            {reservedLines.length}{" "}
+                            {reservedLines.length === 1 ? "item" : "items"}
+                            {overdueCount > 0 && (
+                                <span className="text-red-600">
+                                    {" · "}
+                                    {overdueCount} overdue
+                                </span>
+                            )}
+                        </span>
+
+                        <button
+                            type="button"
+                            aria-expanded={showReserved}
+                            aria-controls="reserved-breakdown"
+                            onClick={() => setShowReserved(prev => !prev)}
+                            className="inline-flex items-center gap-1 font-medium text-amber-700 hover:text-amber-800"
+                        >
+                            {showReserved ? "Hide list" : "Show list"}
+                            <ChevronDown
+                                className={`h-3.5 w-3.5 ${showReserved ? "rotate-180" : ""}`}
+                            />
+                        </button>
+                    </div>
+                )}
+            </section>
+
+            {/* Full width below the cards on desktop, so opening it does
+                not stretch them; right under its own card on mobile. */}
+            {showReserved && reservedLines.length > 0 && (
+                <section
+                    id="reserved-breakdown"
+                    className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm md:order-last md:col-span-3"
+                >
+                    <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-medium text-stone-500">
+                            What&apos;s reserved
+                        </p>
+
+                        <Link
+                            to="/obligations"
+                            className="shrink-0 text-xs font-medium text-amber-700 hover:text-amber-800"
+                        >
+                            View bills
+                        </Link>
+                    </div>
+
+                    <ul className="mt-2 divide-y divide-stone-200 text-sm text-stone-700">
+                        {reservedLines.map(line => (
                             <li
                                 key={line.key}
-                                className="flex justify-between gap-2"
+                                className="flex items-center justify-between gap-3 py-2"
                             >
-                                <span className="truncate">
-                                    {line.name}
-                                    <span className={line.warn
+                                <div className="min-w-0 break-words sm:flex sm:gap-2">
+                                    <p>{line.name}</p>
+                                    <p className={line.warn
                                         ? "text-red-600"
-                                        : "text-stone-400"}
+                                        : "text-stone-500"}
                                     >
-                                        {" · "}
                                         {line.note}
-                                    </span>
-                                </span>
+                                    </p>
+                                </div>
 
                                 <span className="shrink-0 font-medium">
                                     {formatCurrency(line.amount)}
                                 </span>
                             </li>
                         ))}
-
-                        {reservedLines.length > 4 && (
-                            <li className="text-stone-400">
-                                +{reservedLines.length - 4} more
-                            </li>
-                        )}
                     </ul>
-                )}
-            </section>
+                </section>
+            )}
 
             <section className="rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
                 <div className="flex items-center justify-between">
@@ -180,7 +218,7 @@ export default function DashboardSummary() {
 
                 <p className="mt-1 text-xs text-stone-500">
                     After all bills & budgets this month:{" "}
-                    <span className={`font-semibold ${afterBills >= 0
+                    <span className={`whitespace-nowrap font-semibold ${afterBills >= 0
                         ? "text-stone-700"
                         : "text-red-600"}`}
                     >

@@ -31,6 +31,8 @@ export interface BudgetSnapshot {
 
     /** Unpaid obligation occurrences (bills). */
     lines: ReservationLine[];
+    /** Bills reserved today or due soon. */
+    upcomingBills: ReservationLine[];
     /** Spending budgets (envelopes). */
     budgetLines: BudgetLine[];
     /** Finished budget windows waiting for a leftover decision. */
@@ -131,6 +133,7 @@ export async function getBudgetSnapshot(): Promise<BudgetSnapshot> {
         actualBalance,
         balanceByAccount,
         lines: bills.lines,
+        upcomingBills: bills.upcoming,
         budgetLines: envelopes.lines,
         pendingSettlements,
         settlements,
